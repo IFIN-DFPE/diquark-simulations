@@ -85,13 +85,12 @@ def main(
             help="Whether to generate a small sample for testing",
         ),
     ] = False,
-    enable_pileup: Annotated[
-        bool,
+    delphes_card: Annotated[
+        Path | None,
         typer.Option(
-            "--pileup/--no-pileup",
-            help="Whether to include pileup interactions in the generated samples",
+            help="Path to the Delphes card to use for the generated samples",
         ),
-    ] = False,
+    ] = None,
     generate_background: Annotated[
         bool,
         typer.Option(
@@ -106,22 +105,16 @@ def main(
     seed: Annotated[int, typer.Option(help="Random seed for reproducibility")] = 123,
 ) -> None:
     output_directory = output_directory.resolve()
-    output_directory = output_directory / f"Suu_{suu_mass:.2f}TeV"
+    output_directory = output_directory / f"Suu_{suu_mass:.4g}TeV"
 
     scripts_output_directory = output_directory / "scripts"
     madgraph_output_directory = output_directory / "data"
-
-    delphes_card: Path | None = None
-    if enable_pileup:
-        delphes_card = Path(
-            "/data/gmajeri/diquark-simulations/pileup/delphes_card_ATLAS_PileUp.tcl"
-        )
 
     print("Generating MadGraph command script for signal process...")
 
     print("Generating script for S_{uu} -> \\chi \\chi -> Wb Wb process...")
 
-    signal_name = f"Suu_chichi_WbWb_MSuu_{suu_mass:.2f}TeV"
+    signal_name = f"Suu_chichi_WbWb_MSuu_{suu_mass:.4g}TeV"
 
     signal_script_path = (
         scripts_output_directory / "signal" / f"{signal_name}.madgraph.txt"
@@ -134,7 +127,7 @@ def main(
         suu_mass,
         seed=seed,
         delphes_card_path=delphes_card,
-        num_events=50_000 if small_sample else 1_000_000,
+        num_events=50_000 if small_sample else 600_000,
     ).save_to_file(signal_script_path)
 
     if not generate_background:

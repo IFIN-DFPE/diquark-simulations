@@ -1,4 +1,3 @@
-from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 import signal
@@ -43,7 +42,9 @@ def launch_slurm_jobs(
         {f"#SBATCH --partition={slurm_partition}" if slurm_partition else ""}
         #SBATCH --job-name MadGraph_{script_name}
 
-        mg5_aMC  {script_file_path} &> {output_file_path}
+        module add tools/hep/madgraph/3.8.1
+
+        mg5_aMC {script_file_path} &> {output_file_path}
         """).strip()
 
         try:
@@ -118,7 +119,7 @@ def main(
             "--skip-existing",
             help="Skip running jobs for which output files already exist",
         ),
-    ] = False,
+    ] = True,
     slurm: Annotated[
         bool, typer.Option("--slurm", help="Run scripts as SLURM jobs")
     ] = True,

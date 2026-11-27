@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Plot signal cross-sections for ultraheavy diquark simulations.
+"""Plot signal cross-section as a function of the S_{uu} diquark mass.
 
-Parses MadGraph log summary files and generates
-publication-quality cross-section vs. mass plots using mplhep with ATLAS styling.
+Uses `mplhep` to create ATLAS-styled plots.
 """
 
-from __future__ import annotations
-
-import argparse
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,13 +34,22 @@ class SignalProcessConfig:
     linewidth: float = 1.8
 
 
-# Default configuration for the 4 signal decay channels
+# Default configuration for signal decay channels (chi chi and u chi)
 DEFAULT_SIGNAL_CONFIGS: list[SignalProcessConfig] = [
+    # chi chi channels
     SignalProcessConfig(
         key="Suu_chichi_wbht_jjb_bbt",
         label=r"$\chi\chi \to Wb\,Ht$",
         color="#1f77b4",  # Blue
         marker="o",
+        linestyle="-",
+        fillstyle="full",
+    ),
+    SignalProcessConfig(
+        key="ChiChi_yuu02",
+        label=r"$\chi\chi \to Wb\,Wb$",
+        color="#17becf",  # Cyan / Teal
+        marker="v",
         linestyle="-",
         fillstyle="full",
     ),
@@ -70,6 +75,32 @@ DEFAULT_SIGNAL_CONFIGS: list[SignalProcessConfig] = [
         color="#d62728",  # Red
         marker="D",
         linestyle="-",
+        fillstyle="full",
+    ),
+    # u chi channels
+    SignalProcessConfig(
+        key="uChi_yuChi01",
+        label=r"$u\chi \to u\,Wb$",
+        color="#9467bd",  # Purple
+        marker="P",
+        linestyle="-.",
+        fillstyle="full",
+    ),
+    SignalProcessConfig(
+        key="uChi_uht",
+        label=r"$u\chi \to u\,Ht$",
+        color="#e377c2",  # Pink / Magenta
+        marker="*",
+        linestyle="-.",
+        fillstyle="full",
+        markersize=9.0,
+    ),
+    SignalProcessConfig(
+        key="uChi_uZt",
+        label=r"$u\chi \to u\,Zt$",
+        color="#8c564b",  # Brown
+        marker="X",
+        linestyle="-.",
         fillstyle="full",
     ),
 ]
@@ -146,6 +177,56 @@ def parse_cross_sections(filepath: Path | str) -> pd.DataFrame:
         raise ValueError(f"No cross-section entries found in {filepath}")
 
     return df
+
+
+def parse_xsec_csv(filepath: Path | str) -> pd.DataFrame:
+    """Parse additional cross sections from an xsec.csv file.
+
+    Handles semicolon or comma separated files containing M_S (mass in TeV)
+    and cross-sections in units of 10^-3 fb (e.g. ChiChi_yuu02, uChi_*).
+
+    Parameters
+    ----------
+    filepath : Path or str
+        Path to xsec.csv file.
+
+    Returns
+    -------
+    pd.DataFrame
+        DataFrame with columns: mass, process, category, cross_section_fb, unit, log_path
+    """
+    path = Path(filepath)
+    if not path.is_file():
+        raise FileNotFoundError(f"CSV file not found: {path}")
+
+    try:
+        raw_df = pd.read_csv(path, sep=";", decimal=",")
+        if len(raw_df.columns) <= 1:
+            raw_df = pd.read_csv(path, sep=",")
+    except Exception:
+        raw_df = pd.read_csv(path, sep=None, engine="python")
+
+    records: list[dict[str, object]] = []
+    process_cols = [c for c in raw_df.columns if c != "M_S"]
+
+    for _, row in raw_df.iterrows():
+        mass = float(row["M_S"])
+        for col in process_cols:
+            val_in_10_3_fb = float(row[col])
+            # Values in xsec.csv are in 10^-3 fb; convert to fb
+            xsec_fb = val_in_10_3_fb / 1e3
+            records.append(
+                {
+                    "mass": mass,
+                    "process": col,
+                    "category": "signal",
+                    "cross_section_fb": xsec_fb,
+                    "unit": "fb",
+                    "log_path": f"{path.name}:{col}",
+                }
+            )
+
+    return pd.DataFrame(records)
 
 
 def plot_signal_cross_sections(
@@ -247,7 +328,7 @@ def plot_signal_cross_sections(
         elif all_y_vals:
             min_val = min(all_y_vals)
             max_val = max(all_y_vals)
-            ax.set_ylim(min_val * 0.4, max_val * 2.8)
+            ax.set_ylim(min_val * 0.4, max_val * 3.5)
     else:
         if y_limits:
             ax.set_ylim(*y_limits)
@@ -272,6 +353,8 @@ def plot_signal_cross_sections(
         ax=ax,
         data=False,
         text=None,
+        # Don't associate with "ATLAS",
+        # since this isn't an official ATLAS product
         exp="",
         loc=0,
         rlabel=energy_label,
@@ -279,7 +362,7 @@ def plot_signal_cross_sections(
     )
 
     # Clean legend without border
-    ax.legend(frameon=False, fontsize=13, loc="upper right")
+    ax.legend(frameon=False, fontsize=11.5, loc="upper right")
 
     fig.tight_layout()
     return fig, ax
@@ -292,6 +375,13 @@ def main(
     output_path: Annotated[
         Path, typer.Option("--output", "-o", help="Output plot path.")
     ] = Path("plots/signal_cross_sections.pdf"),  # pyright: ignore[reportCallInDefaultInitializer]
+    extra_csv: Annotated[
+        Path | None,
+        typer.Option(
+            "--extra-csv",
+            help="Path to additional cross-sections CSV file (e.g. xsec.csv).",
+        ),
+    ] = Path("xsec.csv"),  # pyright: ignore[reportCallInDefaultInitializer]
     unit: Annotated[
         str,
         typer.Option(
@@ -336,6 +426,12 @@ def main(
     # Parse input file
     print(f"Reading cross-sections from '{input_path}'...")
     df = parse_cross_sections(input_path)
+
+    # Parse extra CSV if provided and exists
+    if extra_csv is not None and extra_csv.is_file():
+        print(f"Reading additional cross-sections from '{extra_csv}'...")
+        extra_df = parse_xsec_csv(extra_csv)
+        df = pd.concat([df, extra_df], ignore_index=True)
 
     # Print summary table
     pivot = df[df["category"] == "signal"].pivot(
